@@ -2,7 +2,7 @@
  var li_items = document.querySelectorAll(".sidebar ul li");
 
  //here i need to add the list of the elements added previously in HTML
-var sidebarElements=["grab", "cut", "sew", "increaseLength"];
+var sidebarElements=["grab","add","delete","cut", "sew", "increaseLength"];
 
 
 var wrapper = document.querySelector(".wrapper");

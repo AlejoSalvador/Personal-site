@@ -181,10 +181,10 @@ function extrapolatePositionFromBarycentric(barycentricCoords, vertex1, vertex2,
     return new THREE.Vector3(x, y, z);
 }
 
-function computeWholeCutInsideFigure(currentCut, newVerticesAux,newVerticesEditionAux, filteredTriangs, filteredQuads, trianglesList, triangleListEditionFilteredUV, triangleListFiltered, clothEditionVertices, clothParticles, clothFaceVertexUvs)
+function computeExtremeCutInsideFigure(currentCut, newVerticesAux,newVerticesEditionAux, filteredTriangs, filteredQuads, trianglesList, triangleListEditionFilteredUV, triangleListFiltered, clothEditionVertices, clothParticles, clothFaceVertexUvs)
 {
     const cutStartPosition=currentCut.getCutStart();
-     const cutStarEmd=currentCut.getCutEnd();
+    const cutEndPosition=currentCut.getCutEnd();
     const cutStartVectorEdition=currentCut.getCutStartVectorEdition();
     const cutOppositeVectorEdition=currentCut.getCutEndVectorEdition();
     const cutStartParticle=currentCut.getCutStartParticle();
@@ -193,39 +193,196 @@ function computeWholeCutInsideFigure(currentCut, newVerticesAux,newVerticesEditi
     //check everyFigure both in triangs and quads. I can do it in filtered one since this is the case 
     // where not a single quad or triang is not added to the filtered version
     // Doing it with raycaster doesn't makes anysense since the position could even be off camera
-    var figureIndexContained=-1;
-    for (let i=0;i<filteredTriangs.length;i++)
-    {
-      const triangleChecked =trianglesList[filteredTriangs[i][0]];
-      if (triangleChecked.containsPoint(new THREE.Vector3(cutStartPosition.x, newVerticesEditionAux[0].y, cutStartPosition.y)))
-      {
-        figureIndexContained=i;
-      }
-    }
+    var figureIndexContainedStart=-1;
+    var figureIndexContainedEnd=-1;
+    var barycentricCoordsStart;
+    var barycentricCoordsEnd;
 
-    if (figureIndexContained===-1) for (let i=0;i<filteredQuads.length;i++)
-    {
-      const quadChecked1 =trianglesList[filteredQuads[i][0]];
-      if (quadChecked1.containsPoint(new THREE.Vector3(cutStartPosition.x, newVerticesEditionAux[0].y, cutStartPosition.y)))
+    function findContainingFigureAndBarycentric(cutPosition, filteredTriangs, filteredQuads, trianglesList, newVerticesEditionAux, clothEditionVertices) {
+
+      for (let i=0;i<filteredTriangs.length;i++)
       {
-        figureIndexContained=i;
-      }else
-      {
-        const quadChecked2 =trianglesList[filteredQuads[i][1]];
-        if (quadChecked2.containsPoint(new THREE.Vector3(cutStartPosition.x, newVerticesEditionAux[0].y, cutStartPosition.y)))
+        const triangleChecked =trianglesList[filteredTriangs[i][0]];
+        const barycentricCoords = barycentricCoordinates(cutPosition, newVerticesEditionAux[triangleChecked.a], clothEditionVertices[triangleChecked.b], clothEditionVertices[triangleChecked.c]);
+        if ((isPointInTriangle(barycentricCoords)))
         {
-          figureIndexContained=i;
+
+          return { figureContained: filteredTriangs[i], triangleIndexBelongs: filteredTriangs[i][0], barycentricCoordsReturned: barycentricCoords };
+        }
+      }
+
+       //check in quads
+      for (let i=0;i<filteredQuads.length;i++)
+      {
+        const quadChecked1 =trianglesList[filteredQuads[i][0]];
+        const barycentricCoords1 = barycentricCoordinates(cutPosition, newVerticesEditionAux[quadChecked1.a], clothEditionVertices[quadChecked1.b], clothEditionVertices[quadChecked1.c]);
+        if ((isPointInTriangle(barycentricCoords1)))
+        {
+          return { figureContained: filteredQuads[i], triangleIndexBelongs: filteredQuads[i][0], barycentricCoords: barycentricCoords1 };
+        }
+        const quadChecked2 =trianglesList[filteredQuads[i][1]];
+        const barycentricCoords2 = barycentricCoordinates(cutPosition, newVerticesEditionAux[quadChecked2.a], clothEditionVertices[quadChecked2.b], clothEditionVertices[quadChecked2.c]);
+
+        if ((isPointInTriangle(barycentricCoords2)))
+        {
+          return { figureContained: filteredQuads[i], triangleIndexBelongs: filteredQuads[i][1], barycentricCoords: barycentricCoords2 };
         }
       }
     }
 
-    //TODO TOMORROW: I should make sure than in quads being in the edge between triangs also count as being contained
-    //I will recode a version of the point inside for both quads and triangs. The quad one is going to call the triangle one adjusted for
+    const startObjectLocationExtreme=findContainingFigureAndBarycentric(cutStartPosition, filteredTriangs, filteredQuads, trianglesList, newVerticesEditionAux, clothEditionVertices);
+    const endObjectLocationExtreme=findContainingFigureAndBarycentric(cutEndPosition, filteredTriangs, filteredQuads, trianglesList, newVerticesEditionAux, clothEditionVertices);
+  
+    
+   
+
+    //DONE: I should make sure than in quads being in the edge between triangs also count as being contained
+    //I recode a version of the point inside for both quads and triangs. The quad one is going to call the triangle one adjusted for
     //being inclusive and then check if it is in a border and removing accordingly. Another posible trick may be that if the extreme point is not 
-    // equal to the last intersection then it cannot be in a border
+    // equal to the last intersection then it cannot be in a border. This last one was the one used
 
 
-}
+    //use the barycentric to get the UV coordinates and the cloth coordinates of the vertex of the cut and use them
+    //  to relocate the particles.
+    //with that done it will be easy to get the quad and triang for both cases
+
+    const UVstart=extrapolateUVFromBarycentric(startObjectLocationExtreme.barycentricCoords, clothFaceVertexUvs[startObjectLocationExtreme.triangleIndexBelongs].a, clothFaceVertexUvs[startObjectLocationExtreme.triangleIndexBelongs].b, clothFaceVertexUvs[startObjectLocationExtreme.triangleIndexBelongs].c);
+    const UVend=extrapolateUVFromBarycentric(endObjectLocationExtreme.barycentricCoords, clothFaceVertexUvs[endObjectLocationExtreme.triangleIndexBelongs].a, clothFaceVertexUvs[endObjectLocationExtreme.triangleIndexBelongs].b, clothFaceVertexUvs[endObjectLocationExtreme.triangleIndexBelongs].c);
+
+    const position3dStart=extrapolatePositionFromBarycentric(startObjectLocationExtreme.barycentricCoords, newVerticesAux[startObjectLocationExtreme.triangleIndexBelongs].a, newVerticesAux[startObjectLocationExtreme.triangleIndexBelongs].b, newVerticesAux[startObjectLocationExtreme.triangleIndexBelongs].c);
+    const position3dEnd=extrapolatePositionFromBarycentric(endObjectLocationExtreme.barycentricCoords, newVerticesAux[endObjectLocationExtreme.triangleIndexBelongs].a, newVerticesAux[endObjectLocationExtreme.triangleIndexBelongs].b, newVerticesAux[endObjectLocationExtreme.triangleIndexBelongs].c);
+  
+
+    if (startObjectLocationExtreme.figureContained.length===1) // triang
+    {
+      //now I will check if both points are colinear with the extreme of the triangle.
+      cutStartPosition
+      cutEndPosition
+      const vertexTriangle=newVerticesEditionAux[trianglesList[startObjectLocationExtreme.triangleIndexBelongs].a] //first vertex triangle
+      //check colinearity of the 3 points. the 2 cases should come from here
+        //to do this check I should just compare the slope of the 2 lines.
+     
+      let denominator = ((cutEndPosition.y - vertexTriangle.z) * (cutStartPosition.x - vertexTriangle.x) - (cutEndPosition.x - vertexTriangle.x) * (cutStartPosition.y - vertexTriangle.z))
+  
+      // segments are collinear
+      if (denominator === 0) {
+          
+      }
+
+
+      
+
+      let triangleClone1= new THREE.Face3(centralVertexIndex, newVertex2Edge1Index, orderedTriangIndex[1]);
+      triangleListFiltered.push(triangleClone1);
+      
+      let UVoutput=structuredClone(UVtriangle1);
+      UVoutput[0].x=xCentralUV;
+      UVoutput[0].y=yCentralUV;
+      UVoutput[1].x=xInter1UV;
+      UVoutput[1].y=yInter1UV;
+      UVoutput[2]=firstEdgeUV[1];
+
+      triangleListEditionFilteredUV.push(UVoutput);
+      filteredTriangs.push([triangleListFiltered.length-1]);
+
+      let triangleClone2= new THREE.Face3(centralVertexIndex,  orderedTriangIndex[1], orderedTriangIndex[2]);
+      triangleListFiltered.push(triangleClone2);
+      
+      let UVoutput2=structuredClone(UVtriangle1);
+      UVoutput2[0].x=xCentralUV;
+      UVoutput2[0].y=yCentralUV;
+      UVoutput2[1]=firstEdgeUV[1];
+      UVoutput2[2]=intersectingOppositeEdgeUV[1];
+
+      triangleListEditionFilteredUV.push(UVoutput2);
+      filteredTriangs.push([triangleListFiltered.length-1]);
+
+      let triangleClone3= new THREE.Face3(centralVertexIndex,  orderedTriangIndex[2], orderedTriangIndex[0]);
+      triangleListFiltered.push(triangleClone3);
+      
+      let UVoutput3=structuredClone(UVtriangle1);
+      UVoutput3[0].x=xCentralUV;
+      UVoutput3[0].y=yCentralUV;
+      UVoutput3[1]=intersectingOppositeEdgeUV[1];
+      UVoutput3[2]=firstEdgeUV[0];
+
+      triangleListEditionFilteredUV.push(UVoutput3);
+      filteredTriangs.push([triangleListFiltered.length-1]);
+
+      let triangleClone4= new THREE.Face3(centralVertexIndex,  orderedTriangIndex[0], newVertex1Edge1Index);
+      triangleListFiltered.push(triangleClone4);
+      
+      let UVoutput4=structuredClone(UVtriangle1);
+      UVoutput4[0].x=xCentralUV;
+      UVoutput4[0].y=yCentralUV;
+      UVoutput4[1]=intersectingOppositeEdgeUV[1];
+      UVoutput4[2].x=xInter1UV;
+      UVoutput4[2].y=yInter1UV;
+
+      triangleListEditionFilteredUV.push(UVoutput4);
+      filteredTriangs.push([triangleListFiltered.length-1]);
+
+      let x = xCentralPositional;
+      let y = yCentralPositional;
+      let z = zCentralPositional;
+
+      cutStartParticle.overridePosition(new THREE.Vector3(x,y,z));
+      const p=cutStartParticle.pushToArray(clothParticles);
+      newVerticesAux.push(new THREE.Vector3(x,y,z)); 
+      const centralVertexParticle=clothParticles[centralVertexIndex];
+      
+
+      const distanceStructural=newVerticesEditionAux[centralVertexIndex].distanceTo(newVerticesEditionAux[newVertex1Edge1Index]); //calculating one time is enough since both vertices are in same point
+      addConstraint(centralVertexParticle,clothParticles[newVertex1Edge1Index],distanceStructural, "structural");
+      addConstraint(centralVertexParticle,clothParticles[newVertex2Edge1Index],distanceStructural, "structural");
+
+    //TODO: make this also work when the cut ends exacly on the edge. IN THIS CASE THE BENDING SHOULD GO OVER DIRECTLY TO THE NEW VERTEX. I SHOULD ALSO CONSIDER THE CASE OF
+      //EDGES CONTAINED IN SAME FIGURE
+
+    //Make the constrains that goes over directly to intersectionsOrderedWithoutRepetition[1]
+      if ((cutStartPointIntersectionListCurrent.amountOfQuadsOrTriangs===2)&&(intersectionsList.length>1)&&(cutStartPointIntersectionListCurrent.amountOfQuadsOrTriangs===2)){ //this bending spring is added when the border cutted is not the edge of the whole cloth. There should always be another Edge after
+        const distanceBending=newVerticesEditionAux[centralVertexIndex].distanceTo(newVerticesEditionAux[cutStartPointIntersectionListNext.indexVertex[0]]);
+        addConstraint(centralVertexParticle,clothParticles[cutStartPointIntersectionListNext.indexVertex[1]],distanceBending, "bending");
+        addConstraint(centralVertexParticle,clothParticles[cutStartPointIntersectionListNext.indexVertex[0]],distanceBending, "bending");
+      }else if ((cutStartPointIntersectionListCurrent.amountOfQuadsOrTriangs===2)&&(intersectionsList.length===1)&&(cutStartPointIntersectionListCurrent.amountOfQuadsOrTriangs===2)) //this bending spring is added when the border cutted is not the edge of the whole cloth but the cut ends in the edge. In this case there should not be another edge after but there should be one before since it is the end of the cut
+      {
+        //this is done both time since i need to equal springs since they should be on both sides of the cut
+         const distanceBending=newVerticesEditionAux[centralVertexIndex].distanceTo(cutOppositeVectorEdition);
+        addConstraint(centralVertexParticle,cutOppositeParticle,distanceBending, "bending");
+      }
+      // cuando la linea empieza en el triang final
+      //el iteraciones sin bordes simplemente debe hacer un simple checkeo para ver si el borde siguiente pertenece a mas de un triang o no
+
+
+
+      //constraints structural que salen de central. 
+        const distanceStructural1=newVerticesEditionAux[centralVertexIndex].distanceTo(newVerticesEditionAux[orderedTriangIndex[0]]); //calculating one time is enough since both vertices are in same point
+        addConstraint(centralVertexParticle,clothParticles[orderedTriangIndex[0]],distanceStructural1, "structural"); //this shear is made as structural since it is between vertices that are in the same triangle. I should check if this is correct later
+
+        const distanceStructural2=newVerticesEditionAux[centralVertexIndex].distanceTo(newVerticesEditionAux[orderedTriangIndex[1]]); //calculating one time is enough since both vertices are in same point
+        addConstraint(centralVertexParticle,clothParticles[orderedTriangIndex[1]],distanceStructural2, "structural");
+
+        const distanceStructural3=newVerticesEditionAux[centralVertexIndex].distanceTo(newVerticesEditionAux[orderedTriangIndex[2]]); //calculating one time is enough since both vertices are in same point
+        addConstraint(centralVertexParticle,clothParticles[orderedTriangIndex[2]],distanceStructural3, "structural");
+      
+      
+    }
+
+    if (startObjectLocationExtreme.figureContained.length===2) // quad
+    {
+      if (startObjectLocationExtreme.figureContained!== endObjectLocationExtreme.figureContained)
+      {
+        //caso de zonas diferentes
+      }else if (startObjectLocationExtreme.figureContained=== endObjectLocationExtreme.figureContained)
+      {
+        //es igual al caso del triangulo pero con el agregado de una zona
+        
+      }
+
+    }
+
+  
+  }
 
 //TODO: Simplifying the parameter input of this function
 function computeFigureExtreme(startingSide, currentCut, intersectionsList, newVerticesAux,newVerticesEditionAux, filteredTriangs, trianglesList, triangleListEditionFilteredUV, triangleListFiltered, clothEditionVertices, clothParticles, clothFaceVertexUvs)
@@ -291,7 +448,7 @@ function computeFigureExtreme(startingSide, currentCut, intersectionsList, newVe
           
 
             if (isPointInTriangle(barycentricCoords)) 
-              //TODO: remember that contains point can break in edge cases because of floating point precision
+              //TODO: remember that is point in triangle can break in edge cases because of floating point precision
             {
               
               insideFigure=true;
@@ -310,12 +467,11 @@ function computeFigureExtreme(startingSide, currentCut, intersectionsList, newVe
     //DONE: check what happens when the edge is near the border since I think that it will try to make a 
     // bending spring in a place it should not be. That was fixed but there is something going on near the borders with a particle 
     // suddenly floating stucked in a place. breaking point seems to be in the algorithm making the line or whatever is given to it after creating 
-    // the first cut 
+    // the first cut. EVERYTHING FIXED 
+    //DONE: recoding the point inside triangle function since it should not include the edges.
 
     //TODO tomorrow: case when bot points of the cut are inside of the quad
     //the check will be done before entering the function of the extremes. In case it enters its a whole case similar to this one
-    //TODO tomorrow: recoding the point inside triangle function since it should not include the edges.
-
     //TODO tomorrow: when the cut starts in a border
     //TODO tomorrow: when the cut goes through a corner
     //TODO tomorrow: when the cut goes thorugh a side between 2 figures

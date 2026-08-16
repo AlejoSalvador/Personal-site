@@ -25,8 +25,11 @@ var mouseCurrentlyInterface=false;
 
 var currentMouseScreen;
 var mouseButtonDown=false;
-var currentTool="grab"; //option are "grab", "sew", "increaseLength", "cut"
+var currentTool="grab"; //option are "grab","add","delete", "sew", "increaseLength", "cut"
 var grabbingCloth=false;
+var editingVertexCloth=false;
+var editingEdgeCloth=false;
+var currentlyAddingVertex=false;
 var currentlyCutting=false;
 var cutStart=THREE.Vector2();
 var cutEnd=THREE.Vector2();
@@ -80,6 +83,8 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 
 var intersection;
+var coordsIntersectionOriginMovement;
+var coordsIntersectionLast;
 
 const depthPlane= new THREE.Plane();
 const worldPosition = new THREE.Vector3();
@@ -182,11 +187,15 @@ function init() {
 
       // camera (Second thing you need to do is set up the camera for edition)
       cameraEdition = new THREE.OrthographicCamera(-window.innerWidth/2,window.innerWidth/2,window.innerHeight,-window.innerHeight, 1, 10000);
+      cameraEdition.position.x = 0;
       cameraEdition.position.y = 0;
       cameraEdition.position.z = 1500;
       cameraEdition.zoom=2;
       sceneEdition.add(cameraEdition);
       cameraEdition.updateProjectionMatrix();
+
+      const arrayPolygon = [new THREE.Vector2( 0, 50 ),new THREE.Vector2( 50, 50 ),new THREE.Vector2( 50, 0 ),new THREE.Vector2( 0, 0 )];
+      const PolygonEdition=new Polygon(arrayPolygon);
 
 
   // renderer (Third thing you need is a renderer)
@@ -636,6 +645,19 @@ function onPointerMove( event ) {
     {
      controls.enabled=false;
     }
+
+    if (editingVertexCloth===true)
+    {
+      const positionEnd=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);
+      intersection.setPosition(positionEnd);
+    }else if (editingEdgeCloth===true)
+    {
+      const positionEnd=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);
+      const positionDisplacement=positionEnd.clone().sub(coordsIntersectionLast);
+      intersection.move(positionDisplacement);
+      coordsIntersectionLast=positionEnd;
+    }
+
   }else
   {
     if ((currentMouseScreen==1)&&(currentlyCutting==true)) //I stop cutting cloth if i was holding it when i go to the other screen
@@ -664,7 +686,7 @@ function mousedown(){
 
   mouseButtonDown=true;
 
-  if ((currentTool=="grab")&&(currentMouseScreen==0))
+  if ((currentTool=="grab")&&(currentMouseScreen==0)&&(mouseCurrentlyInterface==false))
   {
     //TODO: changing position mouse to closest vertex instead of just a the face.A one
     //TODO: Fixing when sometime doesnt detect some parts close to the outside
@@ -694,7 +716,123 @@ function mousedown(){
 
     } 
 
-  }else if ((currentTool=="cut")&&(currentMouseScreen==1)&&(mouseCurrentlyInterface==false))
+  }else if ((currentTool=="grab")&&(currentMouseScreen==1)&&(mouseCurrentlyInterface==false))
+  {
+        raycaster.setFromCamera( pointer, cameraEdition);
+    // calculate objects intersecting the picking ray
+    const intersects = raycaster.intersectObjects( sceneEdition.children );
+
+    if((intersects.length>0))
+        {
+          //first i will find raycast hit with vertices hitbox. 
+          
+          var i=0;
+          while((i<intersects.length))
+          {
+            if ((((intersects[ i ].object.userData.parent) instanceof PolygonVertex)==true)&&(intersects[i ].object.userData.type)=="hitbox"){
+              break;
+            }
+            i=i+1;
+          }
+          if (i<intersects.length)
+          {
+            
+            intersection=intersects[ i ].object.userData.parent;
+            coordsIntersectionOriginMovement=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);        
+            editingVertexCloth=true;
+            intersection.grabbed();
+          }else{  
+
+            //If not found i will go for the edges hitbox.
+
+            var i=0;
+            while((i<intersects.length))
+            {
+              if ((((intersects[ i ].object.userData.parent) instanceof PolygonEdge)==true)&&(intersects[i ].object.userData.type)=="hitbox"){
+                break;
+              }
+              i=i+1;
+            }
+            if (i<intersects.length)
+            {
+              console.log("Edge grabbed");
+              intersection=intersects[ i ].object.userData.parent;
+              coordsIntersectionOriginMovement=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);
+              coordsIntersectionLast=coordsIntersectionOriginMovement.clone();  
+              editingEdgeCloth=true;
+              intersection.grabbed();
+            }  
+
+          }
+        } 
+    
+
+  }else if ((currentTool=="add")&&(currentMouseScreen==1)&&(mouseCurrentlyInterface==false))
+  {
+    //agrego en la posicion al apretar el vertice directamente. 
+    // luego mientras esta presionado solo lo trato como un move sobre el vertice recien definido
+
+     raycaster.setFromCamera( pointer, cameraEdition);
+    // calculate objects intersecting the picking ray
+    const intersects = raycaster.intersectObjects( sceneEdition.children );
+
+    if((intersects.length>0))
+    {
+          //first i will find raycast hit with vertices hitbox. 
+          
+          var i=0;
+          while((i<intersects.length))
+          {
+            if ((((intersects[ i ].object.userData.parent) instanceof PolygonEdge)==true)&&(intersects[i ].object.userData.type)=="hitbox"){
+              break;
+            }
+            i=i+1;
+          }
+          if (i<intersects.length)
+          {
+            
+            intersection=intersects[ i ].object.userData.parent;
+            coordsIntersectionOriginMovement=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);        
+            
+            editingVertexCloth=true;
+            currentlyAddingVertex=true;
+
+            vertexAdded=intersection.polygon.polygonAddVertex(coordsIntersectionOriginMovement.x,coordsIntersectionOriginMovement.y,intersection);
+            intersection=vertexAdded;//intersection was replaced by vertex added since now i will jsut moving the vertex itself
+            intersection.grabbed();
+          }
+
+      }
+  }else if ((currentTool=="delete")&&(currentMouseScreen==1)&&(mouseCurrentlyInterface==false))
+  {
+    raycaster.setFromCamera( pointer, cameraEdition);
+    // calculate objects intersecting the picking ray
+    const intersects = raycaster.intersectObjects( sceneEdition.children );
+
+    if((intersects.length>0))
+    {
+          //first i will find raycast hit with vertices hitbox. 
+          
+          var i=0;
+          while((i<intersects.length))
+          {
+            if ((((intersects[ i ].object.userData.parent) instanceof PolygonVertex)==true)&&(intersects[i ].object.userData.type)=="hitbox"){
+              break;
+            }
+            i=i+1;
+          }
+          if (i<intersects.length)
+          {
+            
+            intersection=intersects[ i ].object.userData.parent;
+            intersection.removeVertex();
+          }
+
+      }
+
+
+  }
+  else if ((currentTool=="cut")&&(currentMouseScreen==1)&&(mouseCurrentlyInterface==false))
   {
     currentlyCutting=true;
 
@@ -723,6 +861,29 @@ function mouseup(){
       cutEnd=new THREE.Vector2(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom);
       currentlyCutting=false;
       cutCloth();
+    }else if (editingVertexCloth==true)
+    {
+      const positionEnd=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);
+      const positionDisplacement=positionEnd.clone().sub(coordsIntersectionOriginMovement);
+      //intersection.move(positionDisplacement); //this should just be the message given over the network to the other clients.
+      intersection.notGrabbed();
+      editingVertexCloth=false;
+    } else if (editingEdgeCloth==true)
+    {
+      const positionEnd=new THREE.Vector3(pointer.x*(window.innerWidth/2)/cameraEdition.zoom,pointer.y*(window.innerHeight)/cameraEdition.zoom,0);
+      const positionDisplacement=positionEnd.clone().sub(coordsIntersectionOriginMovement);
+      //intersection.move(positionDisplacement); //this should just be the message given over the network to the other clients.
+      intersection.notGrabbed();
+      editingEdgeCloth=false;
+
+      if (currentlyAddingVertex===true)
+      {
+
+          currentlyAddingVertex=false;
+          //TODO: HERE I SHOULD ADD THE MESSAGE TO THE OTHER CLIENTS THAT A VERTEX WAS ADDED. I SHOULD SEND THE POSITION AND THE EDGE ID.
+      }
+    
+      //todo: use coordsIntersectionOriginMovement to send the message to the other clients representing the total movement
     }
 
 
